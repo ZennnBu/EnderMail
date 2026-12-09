@@ -62,7 +62,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailIdKey = new NamespacedKey(this, "mail_id");
         parcelEntityKey = new NamespacedKey(this, "parcel_display");
         Bukkit.getPluginManager().registerEvents(this, this);
-        if (getCommand("mail") != null) getCommand("mail").setExecutor(this);
+        if (getCommand("em") != null) getCommand("em").setExecutor(this);
         getLogger().info("EnderMail enabled. Built-in wallet and parcel storage loaded.");
     }
 
@@ -82,8 +82,16 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && isAdminCommand(args[0])) {
+            if (!sender.hasPermission("endermail.admin")) {
+                sender.sendMessage(prefix() + ChatColor.RED + "You don't have permission.");
+                return true;
+            }
+            handleAdminCommand(sender, args);
+            return true;
+        }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("This command can only be used in-game.");
+            sender.sendMessage(prefix() + ChatColor.RED + "Player-only command.");
             return true;
         }
         if (args.length == 0 || args[0].equalsIgnoreCase("inbox")) {
@@ -98,6 +106,82 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             default -> sendHelp(player);
         }
         return true;
+    }
+
+    private boolean isAdminCommand(String subcommand) {
+        return List.of("reload", "give", "set", "check", "clear").contains(subcommand.toLowerCase());
+    }
+
+    private void handleAdminCommand(CommandSender sender, String[] args) {
+        String sub = args[0].toLowerCase();
+        if (sub.equals("reload")) {
+            reloadConfig();
+            sender.sendMessage(prefix() + ChatColor.GREEN + "Configuration reloaded.");
+            return;
+        }
+        if (args.length < 2) {
+            sendAdminHelp(sender);
+            return;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage(prefix() + ChatColor.RED + "Player must be online.");
+            return;
+        }
+        UUID uuid = target.getUniqueId();
+        switch (sub) {
+            case "give", "set" -> {
+                if (args.length != 3) {
+                    sender.sendMessage(prefix() + ChatColor.RED + "Use: /em " + sub + " <player> <amount>");
+                    return;
+                }
+                double amount;
+                try {
+                    amount = Double.parseDouble(args[2]);
+                } catch (NumberFormatException ex) {
+                    sender.sendMessage(prefix() + ChatColor.RED + "Enter a valid amount.");
+                    return;
+                }
+                if (!Double.isFinite(amount) || amount < 0) {
+                    sender.sendMessage(prefix() + ChatColor.RED + "Amount must be zero or higher.");
+                    return;
+                }
+                double updated = sub.equals("give") ? balance(uuid) + amount : amount;
+                if (!Double.isFinite(updated)) {
+                    sender.sendMessage(prefix() + ChatColor.RED + "That amount is too large.");
+                    return;
+                }
+                setBalance(uuid, updated);
+                sender.sendMessage(prefix() + ChatColor.GREEN + target.getName() + "'s balance is now " + money(updated) + " " + currency() + ".");
+                target.sendMessage(prefix() + ChatColor.GOLD + "Your EnderMail balance was updated to " + money(updated) + " " + currency() + ".");
+            }
+            case "check" -> sender.sendMessage(prefix() + ChatColor.GOLD + target.getName() + "'s balance: " + money(balance(uuid)) + " " + currency());
+            case "clear" -> {
+                ConfigurationSection section = mailData.getConfigurationSection("parcels." + uuid);
+                if (section == null) {
+                    sender.sendMessage(prefix() + ChatColor.YELLOW + target.getName() + " has no parcels.");
+                    return;
+                }
+                List<String> ids = new ArrayList<>(section.getKeys(false));
+                for (String id : ids) {
+                    removeParcelDisplay(id);
+                    mailData.set("parcels." + uuid + "." + id, null);
+                }
+                saveData();
+                sender.sendMessage(prefix() + ChatColor.GREEN + "Cleared " + ids.size() + " parcel(s) from " + target.getName() + "'s inbox.");
+                target.sendMessage(prefix() + ChatColor.YELLOW + "Your mailbox was cleared by an administrator.");
+            }
+            default -> sendAdminHelp(sender);
+        }
+    }
+
+    private void sendAdminHelp(CommandSender sender) {
+        sender.sendMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "EnderMail Admin Commands");
+        sender.sendMessage(ChatColor.LIGHT_PURPLE + "/em reload " + ChatColor.GRAY + "- Reload config");
+        sender.sendMessage(ChatColor.LIGHT_PURPLE + "/em give <player> <amount> " + ChatColor.GRAY + "- Add coins");
+        sender.sendMessage(ChatColor.LIGHT_PURPLE + "/em set <player> <amount> " + ChatColor.GRAY + "- Set balance");
+        sender.sendMessage(ChatColor.LIGHT_PURPLE + "/em check <player> " + ChatColor.GRAY + "- Check balance");
+        sender.sendMessage(ChatColor.LIGHT_PURPLE + "/em clear <player> " + ChatColor.GRAY + "- Clear mailbox");
     }
 
     private void sendParcel(Player sender, String[] args) {
@@ -427,9 +511,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
     private void sendHelp(Player player) {
         player.sendMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "EnderMail Commands");
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "/mail " + ChatColor.GRAY + "- Open your mailbox");
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "/mail send <player> <message> " + ChatColor.GRAY + "- Send a parcel");
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "/mail balance " + ChatColor.GRAY + "- Check wallet");
-        player.sendMessage(ChatColor.LIGHT_PURPLE + "/mail pay <player> <amount> " + ChatColor.GRAY + "- Transfer coins");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em " + ChatColor.GRAY + "- Open your mailbox");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em send <player> <message> " + ChatColor.GRAY + "- Send a parcel");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em balance " + ChatColor.GRAY + "- Check wallet");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em pay <player> <amount> " + ChatColor.GRAY + "- Transfer coins");
     }
 }
