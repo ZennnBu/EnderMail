@@ -5,10 +5,10 @@ api-version: '1.21.11'
 author: Zennbu
 description: Standalone parcel and mailbox system with a walking Enderman mail carrier.
 commands:
-  mail:
+  em:
     description: Open EnderMail or manage parcels.
-    usage: /mail [inbox|send|balance|pay]
-    aliases: [endermail, mailbox]
+    usage: /em [inbox|send|balance|pay|reload|give|set|check|clear]
+    aliases: [mail, endermail, mailbox]
 permissions:
   endermail.admin:
     description: Allows administration of EnderMail.
