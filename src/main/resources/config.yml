@@ -2,10 +2,14 @@
 economy:
   starting-balance: 100.0
   postage-cost: 5.0
+  item-parcel-cost: 2.0
   currency-name: "Coins"
 mail:
   max-inbox-size: 54
   max-message-length: 180
+  max-attachments-per-parcel: 45
+  archive-claimed-parcels: true
+  unread-notifications: true
   delivery-carrier-enabled: true
   delivery-carrier-speed: 1.15
   delivery-carrier-spawn-distance: 9.0
