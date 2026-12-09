@@ -28,6 +28,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -35,6 +36,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -59,6 +61,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     private NamespacedKey mailboxOwnerKey;
     private NamespacedKey selectRecipientKey;
     private final Map<UUID, String> selectedRecipients = new HashMap<>();
+    private final Map<UUID, Integer> playerSelectPages = new HashMap<>();
+    private final Map<UUID, Boolean> pendingMessageInput = new HashMap<>();
     private final Map<UUID, String> composingRecipients = new HashMap<>();
     private final Map<UUID, String> composingMessages = new HashMap<>();
     private final Map<String, List<UUID>> parcelDisplays = new HashMap<>();
@@ -549,6 +553,20 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         sentMeta.setLore(List.of(ChatColor.GRAY + "View your sent parcels"));
         sent.setItemMeta(sentMeta);
         inv.setItem(15, sent);
+
+        ItemStack blocked = new ItemStack(Material.BARRIER);
+        ItemMeta blockedMeta = blocked.getItemMeta();
+        blockedMeta.setDisplayName(ChatColor.RED + "" + ChatColor.BOLD + "Block List");
+        blockedMeta.setLore(List.of(ChatColor.GRAY + "Manage blocked players"));
+        blocked.setItemMeta(blockedMeta);
+        inv.setItem(17, blocked);
+
+        ItemStack history = new ItemStack(Material.CHEST_MINECART);
+        ItemMeta historyMeta = history.getItemMeta();
+        historyMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "Parcel History");
+        historyMeta.setLore(List.of(ChatColor.GRAY + "View claimed parcel history"));
+        history.setItemMeta(historyMeta);
+        inv.setItem(22, history);
         player.openInventory(inv);
     }
 
