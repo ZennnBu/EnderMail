@@ -312,6 +312,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             meta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "Sealed Parcel");
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.GRAY + "From: " + ChatColor.WHITE + from);
+            lore.add(ChatColor.YELLOW + "Delivery: " + trackingStatus(mailData.getString(base + ".status", "preparing")));
             lore.add(ChatColor.DARK_GRAY + " ");
             lore.add(ChatColor.YELLOW + "Message preview:");
             lore.add(ChatColor.WHITE + (message.length() > 42 ? message.substring(0, 42) + "..." : message));
@@ -1048,6 +1049,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             ItemMeta meta = icon.getItemMeta();
             meta.setDisplayName(ChatColor.GREEN + "NEW • Parcel");
             meta.setLore(List.of(ChatColor.GRAY + "From: " + mailData.getString(base + ".sender", "Unknown"),
+                    ChatColor.YELLOW + "Delivery: " + trackingStatus(mailData.getString(base + ".status", "preparing")),
                     ChatColor.YELLOW + "Open /em to collect"));
             meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
             icon.setItemMeta(meta);
