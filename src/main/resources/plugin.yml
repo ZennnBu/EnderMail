@@ -1,0 +1,15 @@
+name: EnderMail
+version: '${version}'
+main: com.zennbu.endermail.EnderMailPlugin
+api-version: '1.21.11'
+author: Zennbu
+description: Standalone parcel and mailbox system with a walking Enderman mail carrier.
+commands:
+  mail:
+    description: Open EnderMail or manage parcels.
+    usage: /mail [inbox|send|balance|pay]
+    aliases: [endermail, mailbox]
+permissions:
+  endermail.admin:
+    description: Allows administration of EnderMail.
+    default: op
