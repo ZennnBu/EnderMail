@@ -7,7 +7,7 @@ description: Standalone parcel and mailbox system with a walking Enderman mail c
 commands:
   em:
     description: Open EnderMail or manage parcels.
-    usage: /em [inbox|send|balance|pay|reload|give|set|check|clear]
+    usage: /em [inbox|send|compose|sent|balance|pay|mailbox|block|unblock|report|reload|give|set|check|clear]
     aliases: [mail, endermail, mailbox]
 permissions:
   endermail.admin:
