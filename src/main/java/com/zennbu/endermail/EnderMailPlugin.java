@@ -83,6 +83,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         selectRecipientKey = new NamespacedKey(this, "select_recipient");
         Bukkit.getPluginManager().registerEvents(this, this);
         if (getCommand("em") != null) getCommand("em").setExecutor(this);
+        Bukkit.getScheduler().runTaskTimer(this, this::processExpiredParcels, 20L, 20L);
         getLogger().info("EnderMail enabled. Built-in wallet and parcel storage loaded.");
     }
 
@@ -256,12 +257,16 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set(path + ".sender", sender.getName());
         mailData.set(path + ".sender-uuid", sender.getUniqueId().toString());
         mailData.set(path + ".message", message);
-        mailData.set(path + ".sent-at", System.currentTimeMillis());
+        long sentAt = System.currentTimeMillis();
+        long expiresAt = sentAt + getConfig().getLong("mail.parcel-expiry-hours", 1L) * 3_600_000L;
+        mailData.set(path + ".sent-at", sentAt);
+        mailData.set(path + ".expires-at", expiresAt);
         mailData.set(path + ".status", "preparing");
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".recipient", recipient.getName());
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".recipient-uuid", recipient.getUniqueId().toString());
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".message", message);
-        mailData.set("sent." + sender.getUniqueId() + "." + id + ".sent-at", System.currentTimeMillis());
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".sent-at", sentAt);
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".expires-at", expiresAt);
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".status", "preparing");
         saveData();
 
@@ -328,6 +333,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             List<String> lore = new ArrayList<>();
             lore.add(ChatColor.GRAY + "From: " + ChatColor.WHITE + from);
             lore.add(ChatColor.YELLOW + "Delivery: " + trackingStatus(mailData.getString(base + ".status", "preparing")));
+            lore.add(ChatColor.GOLD + "Expires in: " + remainingTime(mailData.getLong(base + ".expires-at", 0L)));
+            lore.add(ChatColor.RED + "Right-click to reject and return");
             lore.add(ChatColor.DARK_GRAY + " ");
             lore.add(ChatColor.YELLOW + "Message preview:");
             lore.add(ChatColor.WHITE + (message.length() > 42 ? message.substring(0, 42) + "..." : message));
@@ -368,6 +375,11 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         if (clicked == null || !clicked.hasItemMeta()) return;
         String id = clicked.getItemMeta().getPersistentDataContainer().get(mailIdKey, PersistentDataType.STRING);
         if (id == null) return;
+        if (event.isRightClick()) {
+            returnParcel(player.getUniqueId(), id, "rejected");
+            openInbox(player);
+            return;
+        }
         collectParcel(player, id);
     }
 
@@ -401,6 +413,12 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String base = "parcels." + player.getUniqueId() + "." + id;
         if (!mailData.contains(base)) {
             player.sendMessage(prefix() + ChatColor.RED + "This parcel does not belong to you.");
+            return;
+        }
+        long expiresAt = mailData.getLong(base + ".expires-at", 0L);
+        if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) {
+            returnParcel(player.getUniqueId(), id, "expired");
+            player.sendMessage(prefix() + ChatColor.RED + "This parcel has expired and was returned to its sender.");
             return;
         }
         String requiredPin = mailData.getString(base + ".claim-pin", "");
@@ -819,13 +837,17 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set(base + ".sender", player.getName());
         mailData.set(base + ".sender-uuid", senderId.toString());
         mailData.set(base + ".message", message);
-        mailData.set(base + ".sent-at", System.currentTimeMillis());
+        long sentAt = System.currentTimeMillis();
+        long expiresAt = sentAt + getConfig().getLong("mail.parcel-expiry-hours", 1L) * 3_600_000L;
+        mailData.set(base + ".sent-at", sentAt);
+        mailData.set(base + ".expires-at", expiresAt);
         mailData.set(base + ".status", "preparing");
         mailData.set(base + ".items", attachments);
         mailData.set("sent." + senderId + "." + id + ".recipient", recipient.getName());
         mailData.set("sent." + senderId + "." + id + ".recipient-uuid", recipient.getUniqueId().toString());
         mailData.set("sent." + senderId + "." + id + ".message", message);
-        mailData.set("sent." + senderId + "." + id + ".sent-at", System.currentTimeMillis());
+        mailData.set("sent." + senderId + "." + id + ".sent-at", sentAt);
+        mailData.set("sent." + senderId + "." + id + ".expires-at", expiresAt);
         mailData.set("sent." + senderId + "." + id + ".status", "preparing");
         List<String> recentPlayers = new ArrayList<>(mailData.getStringList("recent." + senderId));
         recentPlayers.remove(recipient.getUniqueId().toString());
@@ -1026,9 +1048,14 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             ItemStack icon = new ItemStack(Material.PAPER);
             ItemMeta meta = icon.getItemMeta();
             meta.setDisplayName(ChatColor.LIGHT_PURPLE + "Sent parcel");
-            meta.setLore(List.of(ChatColor.GRAY + "To: " + mailData.getString(base + ".recipient", "Unknown"),
-                    ChatColor.YELLOW + "Status: " + trackingStatus(mailData.getString(base + ".status", "preparing")),
-                    ChatColor.GREEN + "Click to view delivery tracking"));
+            long expiresAt = mailData.getLong(base + ".expires-at", 0L);
+            boolean returned = mailData.getBoolean(base + ".return-parcel", false);
+            List<String> lore = new ArrayList<>();
+            lore.add(ChatColor.GRAY + "To: " + mailData.getString(base + ".recipient", "Unknown"));
+            lore.add(ChatColor.YELLOW + "Status: " + trackingStatus(mailData.getString(base + ".status", "preparing")));
+            lore.add(ChatColor.GOLD + (returned ? "Returned parcel" : "Expires in: " + remainingTime(expiresAt)));
+            lore.add(ChatColor.GREEN + "Click to view delivery tracking");
+            meta.setLore(lore);
             meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
             icon.setItemMeta(meta);
             inv.setItem(slot++, icon);
@@ -1042,6 +1069,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String recipient = mailData.getString(base + ".recipient", "Unknown");
         String message = mailData.getString(base + ".message", "");
         String status = mailData.getString(base + ".status", "preparing");
+        long expiresAt = mailData.getLong(base + ".expires-at", 0L);
+        boolean returned = mailData.getBoolean(base + ".return-parcel", false);
         Inventory inv = Bukkit.createInventory(null, 27, ChatColor.DARK_PURPLE + "EnderMail • Tracking");
         Material iconType = status.equalsIgnoreCase("delivered") ? Material.LIME_DYE
                 : status.equalsIgnoreCase("in_transit") ? Material.ENDER_PEARL : Material.CLOCK;
@@ -1050,6 +1079,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         meta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "Parcel Tracking");
         meta.setLore(List.of(ChatColor.GRAY + "Recipient: " + ChatColor.WHITE + recipient,
                 ChatColor.GRAY + "Status: " + trackingStatus(status),
+                ChatColor.GOLD + (returned ? "Returned parcel" : "Expires in: " + remainingTime(expiresAt)),
                 ChatColor.GRAY + "Message: " + (message.isBlank() ? "None" : message)));
         tracker.setItemMeta(meta);
         inv.setItem(13, tracker);
@@ -1059,6 +1089,78 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         back.setItemMeta(backMeta);
         inv.setItem(22, back);
         player.openInventory(inv);
+    }
+
+    private String remainingTime(long expiresAt) {
+        if (expiresAt <= 0L) return "No expiry";
+        long seconds = Math.max(0L, expiresAt - System.currentTimeMillis()) / 1000L;
+        long hours = seconds / 3600L;
+        long minutes = (seconds % 3600L) / 60L;
+        long secs = seconds % 60L;
+        return hours > 0 ? String.format(java.util.Locale.ROOT, "%dh %02dm", hours, minutes)
+                : String.format(java.util.Locale.ROOT, "%dm %02ds", minutes, secs);
+    }
+
+    private void processExpiredParcels() {
+        ConfigurationSection all = mailData.getConfigurationSection("parcels");
+        if (all == null) return;
+        long now = System.currentTimeMillis();
+        for (String recipientText : new ArrayList<>(all.getKeys(false))) {
+            UUID recipientId;
+            try { recipientId = UUID.fromString(recipientText); }
+            catch (IllegalArgumentException ex) { continue; }
+            ConfigurationSection section = mailData.getConfigurationSection("parcels." + recipientText);
+            if (section == null) continue;
+            for (String id : new ArrayList<>(section.getKeys(false))) {
+                String base = "parcels." + recipientText + "." + id;
+                long expiry = mailData.getLong(base + ".expires-at", 0L);
+                if (!mailData.getBoolean(base + ".return-parcel", false) && expiry > 0L && expiry <= now) {
+                    returnParcel(recipientId, id, "expired");
+                }
+            }
+        }
+    }
+
+    private void returnParcel(UUID recipientId, String id, String reason) {
+        String base = "parcels." + recipientId + "." + id;
+        if (!mailData.contains(base)) return;
+        UUID senderId;
+        try { senderId = UUID.fromString(mailData.getString(base + ".sender-uuid", "")); }
+        catch (IllegalArgumentException ex) {
+            mailData.set(base, null);
+            removeParcelDisplay(id);
+            saveData();
+            return;
+        }
+        String originalSent = "sent." + senderId + "." + id;
+        mailData.set(originalSent + ".status", reason);
+        mailData.set(originalSent + ".returned-at", System.currentTimeMillis());
+        String returnedId = UUID.randomUUID().toString();
+        String returnedBase = "parcels." + senderId + "." + returnedId;
+        Player recipient = Bukkit.getPlayer(recipientId);
+        String returnSenderName = recipient != null ? recipient.getName() : "Player";
+        mailData.set(returnedBase + ".sender", returnSenderName);
+        mailData.set(returnedBase + ".sender-uuid", recipientId.toString());
+        mailData.set(returnedBase + ".message", reason.equals("expired")
+                ? "Returned: parcel expired after 1 hour." : "Returned: recipient rejected the parcel.");
+        mailData.set(returnedBase + ".sent-at", System.currentTimeMillis());
+        mailData.set(returnedBase + ".status", "delivered");
+        mailData.set(returnedBase + ".return-parcel", true);
+        mailData.set(returnedBase + ".items", mailData.getList(base + ".items", List.of()));
+        mailData.set(returnedBase + ".claim-pin", generateClaimPin());
+        mailData.set(base, null);
+        removeParcelDisplay(id);
+        saveData();
+        Player sender = Bukkit.getPlayer(senderId);
+        if (sender != null) {
+            sender.sendMessage(prefix() + ChatColor.YELLOW + "Your parcel was " + reason + " and returned to your inbox.");
+            sender.sendMessage(prefix() + ChatColor.GOLD + "Return parcel PIN: " + ChatColor.YELLOW
+                    + mailData.getString(returnedBase + ".claim-pin"));
+            openInbox(sender);
+        }
+        if (recipient != null) recipient.sendMessage(prefix() + ChatColor.YELLOW
+                + (reason.equals("expired") ? "Parcel expired and was returned to its sender."
+                : "Parcel rejected and returned to its sender."));
     }
 
     private String generateClaimPin() {
