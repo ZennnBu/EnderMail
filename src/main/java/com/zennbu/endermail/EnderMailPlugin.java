@@ -768,5 +768,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em send <player> <message> " + ChatColor.GRAY + "- Send a parcel");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em balance " + ChatColor.GRAY + "- Check wallet");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em pay <player> <amount> " + ChatColor.GRAY + "- Transfer coins");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em compose <player> [message] " + ChatColor.GRAY + "- Compose item parcel GUI");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em sent " + ChatColor.GRAY + "- View sent parcels");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em mailbox place " + ChatColor.GRAY + "- Place personal mailbox");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em block|unblock <player> " + ChatColor.GRAY + "- Block/unblock mail");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em report <player> <reason> " + ChatColor.GRAY + "- Report abuse");
     }
 }
