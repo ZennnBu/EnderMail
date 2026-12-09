@@ -57,6 +57,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     private NamespacedKey mailIdKey;
     private NamespacedKey parcelEntityKey;
     private NamespacedKey mailboxOwnerKey;
+    private NamespacedKey selectRecipientKey;
+    private final Map<UUID, String> selectedRecipients = new HashMap<>();
     private final Map<UUID, String> composingRecipients = new HashMap<>();
     private final Map<UUID, String> composingMessages = new HashMap<>();
     private final Map<String, List<UUID>> parcelDisplays = new HashMap<>();
@@ -71,6 +73,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailIdKey = new NamespacedKey(this, "mail_id");
         parcelEntityKey = new NamespacedKey(this, "parcel_display");
         mailboxOwnerKey = new NamespacedKey(this, "mailbox_owner");
+        selectRecipientKey = new NamespacedKey(this, "select_recipient");
         Bukkit.getPluginManager().registerEvents(this, this);
         if (getCommand("em") != null) getCommand("em").setExecutor(this);
         getLogger().info("EnderMail enabled. Built-in wallet and parcel storage loaded.");
@@ -104,7 +107,11 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             sender.sendMessage(prefix() + ChatColor.RED + "Player-only command.");
             return true;
         }
-        if (args.length == 0 || args[0].equalsIgnoreCase("inbox")) {
+        if (args.length == 0) {
+            openMainGui(player);
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("inbox")) {
             openInbox(player);
             return true;
         }
@@ -504,8 +511,69 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     }
 
 
+    private String mainTitle() {
+        return ChatColor.DARK_PURPLE + "EnderMail";
+    }
+
+    private String playerSelectTitle() {
+        return ChatColor.DARK_PURPLE + "EnderMail • Choose Player";
+    }
+
     private String composeTitle() {
-        return ChatColor.DARK_PURPLE + "EnderMail • Compose";
+        return ChatColor.DARK_PURPLE + "EnderMail • Add Items";
+    }
+
+    private void openMainGui(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, mainTitle());
+        ItemStack choose = new ItemStack(Material.PLAYER_HEAD);
+        ItemMeta chooseMeta = choose.getItemMeta();
+        chooseMeta.setDisplayName(ChatColor.GREEN + "" + ChatColor.BOLD + "Choose Player");
+        String selected = selectedRecipients.get(player.getUniqueId());
+        String selectedName = selected == null ? "None selected" : Bukkit.getOfflinePlayer(UUID.fromString(selected)).getName();
+        chooseMeta.setLore(List.of(ChatColor.GRAY + "Recipient: " + (selectedName == null ? "None selected" : selectedName),
+                ChatColor.YELLOW + "Click to choose a player"));
+        choose.setItemMeta(chooseMeta);
+        inv.setItem(11, choose);
+
+        ItemStack add = new ItemStack(Material.CHEST);
+        ItemMeta addMeta = add.getItemMeta();
+        addMeta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "Add Items");
+        addMeta.setLore(List.of(ChatColor.GRAY + "Open the parcel inventory",
+                ChatColor.YELLOW + "Save button is inside"));
+        add.setItemMeta(addMeta);
+        inv.setItem(13, add);
+
+        ItemStack sent = new ItemStack(Material.WRITABLE_BOOK);
+        ItemMeta sentMeta = sent.getItemMeta();
+        sentMeta.setDisplayName(ChatColor.AQUA + "" + ChatColor.BOLD + "Sent");
+        sentMeta.setLore(List.of(ChatColor.GRAY + "View your sent parcels"));
+        sent.setItemMeta(sentMeta);
+        inv.setItem(15, sent);
+        player.openInventory(inv);
+    }
+
+    private void openPlayerSelect(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, playerSelectTitle());
+        int slot = 0;
+        for (Player target : Bukkit.getOnlinePlayers()) {
+            if (target.equals(player)) continue;
+            if (slot >= 45) break;
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            ItemMeta meta = head.getItemMeta();
+            meta.setDisplayName(ChatColor.GREEN + target.getName());
+            meta.setLore(List.of(ChatColor.YELLOW + "Click to select this player"));
+            meta.getPersistentDataContainer().set(selectRecipientKey, PersistentDataType.STRING, target.getUniqueId().toString());
+            head.setItemMeta(meta);
+            inv.setItem(slot++, head);
+        }
+        if (slot == 0) {
+            ItemStack empty = new ItemStack(Material.BARRIER);
+            ItemMeta meta = empty.getItemMeta();
+            meta.setDisplayName(ChatColor.RED + "No other players online");
+            empty.setItemMeta(meta);
+            inv.setItem(22, empty);
+        }
+        player.openInventory(inv);
     }
 
     private void openComposeCommand(Player player, String[] args) {
@@ -522,20 +590,45 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             player.sendMessage(prefix() + ChatColor.RED + "That player has blocked your mail.");
             return;
         }
-        String message = args.length > 2 ? String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)) : "";
+        selectedRecipients.put(player.getUniqueId(), target.getUniqueId().toString());
         composingRecipients.put(player.getUniqueId(), target.getUniqueId().toString());
-        composingMessages.put(player.getUniqueId(), message);
+        composingMessages.put(player.getUniqueId(), args.length > 2 ? String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)) : "");
+        openComposeInventory(player);
+    }
+
+    private void openComposeInventory(Player player) {
+        String recipientText = selectedRecipients.get(player.getUniqueId());
+        if (recipientText == null) {
+            player.sendMessage(prefix() + ChatColor.RED + "Choose a player first.");
+            openMainGui(player);
+            return;
+        }
+        Player target = Bukkit.getPlayer(UUID.fromString(recipientText));
+        if (target == null || !target.isOnline() || target.equals(player)) {
+            player.sendMessage(prefix() + ChatColor.RED + "Selected player must be online.");
+            selectedRecipients.remove(player.getUniqueId());
+            openMainGui(player);
+            return;
+        }
+        if (mailData.getStringList("blocked." + target.getUniqueId()).contains(player.getUniqueId().toString())) {
+            player.sendMessage(prefix() + ChatColor.RED + "That player has blocked your mail.");
+            return;
+        }
+        composingRecipients.put(player.getUniqueId(), recipientText);
+        composingMessages.putIfAbsent(player.getUniqueId(), "");
         Inventory inv = Bukkit.createInventory(null, 54, composeTitle());
-        ItemStack send = new ItemStack(Material.LIME_CONCRETE);
-        ItemMeta meta = send.getItemMeta();
-        meta.setDisplayName(ChatColor.GREEN + "" + ChatColor.BOLD + "SEND PARCEL");
-        meta.setLore(List.of(ChatColor.GRAY + "To: " + target.getName(), ChatColor.GRAY + "Place item stacks in slots 0-44.", ChatColor.YELLOW + "Click to send."));
-        send.setItemMeta(meta);
-        inv.setItem(49, send);
+        ItemStack save = new ItemStack(Material.LIME_CONCRETE);
+        ItemMeta meta = save.getItemMeta();
+        meta.setDisplayName(ChatColor.GREEN + "" + ChatColor.BOLD + "SAVE & SEND");
+        meta.setLore(List.of(ChatColor.GRAY + "To: " + target.getName(),
+                ChatColor.GRAY + "Put item stacks in slots 0-44.",
+                ChatColor.YELLOW + "Click to save and send this parcel."));
+        save.setItemMeta(meta);
+        inv.setItem(49, save);
         ItemStack note = new ItemStack(Material.WRITABLE_BOOK);
         ItemMeta noteMeta = note.getItemMeta();
-        noteMeta.setDisplayName(ChatColor.AQUA + "Parcel message");
-        noteMeta.setLore(List.of(ChatColor.GRAY + (message.isBlank() ? "No message" : message)));
+        noteMeta.setDisplayName(ChatColor.AQUA + "Parcel recipient");
+        noteMeta.setLore(List.of(ChatColor.GRAY + "Sending to: " + target.getName()));
         note.setItemMeta(noteMeta);
         inv.setItem(45, note);
         player.openInventory(inv);
@@ -599,6 +692,43 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "A parcel from " + player.getName() + " is on its way.");
         if (getConfig().getBoolean("mail.delivery-carrier-enabled", true)) sendCarrier(recipient, id);
         else spawnParcelDisplay(recipient, id);
+    }
+
+    @EventHandler
+    public void onMainGuiClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        String title = event.getView().getTitle();
+        if (mainTitle().equals(title)) {
+            event.setCancelled(true);
+            switch (event.getRawSlot()) {
+                case 11 -> openPlayerSelect(player);
+                case 13 -> openComposeInventory(player);
+                case 15 -> openSent(player);
+                default -> { }
+            }
+            return;
+        }
+        if (playerSelectTitle().equals(title)) {
+            event.setCancelled(true);
+            if (event.getRawSlot() < 0 || event.getRawSlot() >= 54) return;
+            ItemStack item = event.getCurrentItem();
+            if (item == null || !item.hasItemMeta()) return;
+            String targetId = item.getItemMeta().getPersistentDataContainer().get(selectRecipientKey, PersistentDataType.STRING);
+            if (targetId == null) return;
+            Player target = Bukkit.getPlayer(UUID.fromString(targetId));
+            if (target == null || target.equals(player)) {
+                player.sendMessage(prefix() + ChatColor.RED + "That player is no longer online.");
+                openPlayerSelect(player);
+                return;
+            }
+            if (mailData.getStringList("blocked." + target.getUniqueId()).contains(player.getUniqueId().toString())) {
+                player.sendMessage(prefix() + ChatColor.RED + "That player has blocked your mail.");
+                return;
+            }
+            selectedRecipients.put(player.getUniqueId(), targetId);
+            player.sendMessage(prefix() + ChatColor.GREEN + "Selected " + target.getName() + ".");
+            openMainGui(player);
+        }
     }
 
     @EventHandler
