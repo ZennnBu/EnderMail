@@ -1171,6 +1171,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         return switch (status.toLowerCase()) {
             case "in_transit" -> ChatColor.AQUA + "In Transit";
             case "delivered" -> ChatColor.GREEN + "Delivered";
+            case "rejected" -> ChatColor.RED + "Rejected • Returned";
+            case "expired" -> ChatColor.RED + "Expired • Returned";
             default -> ChatColor.YELLOW + "Preparing";
         };
     }
@@ -1216,6 +1218,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             meta.setDisplayName(ChatColor.GREEN + "NEW • Parcel");
             meta.setLore(List.of(ChatColor.GRAY + "From: " + mailData.getString(base + ".sender", "Unknown"),
                     ChatColor.YELLOW + "Delivery: " + trackingStatus(mailData.getString(base + ".status", "preparing")),
+                    ChatColor.GOLD + "Expires in: " + remainingTime(mailData.getLong(base + ".expires-at", 0L)),
+                    ChatColor.RED + "Right-click to reject and return",
                     ChatColor.YELLOW + "Open /em to collect"));
             meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
             icon.setItemMeta(meta);
