@@ -328,7 +328,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
-        if (!GUI_TITLE.equals(event.getView().getTitle())) return;
+        boolean inboxView = GUI_TITLE.equals(event.getView().getTitle());
+        boolean unreadView = (ChatColor.DARK_PURPLE + "EnderMail • Unread").equals(event.getView().getTitle());
+        if (!inboxView && !unreadView) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         ItemStack clicked = event.getCurrentItem();
