@@ -49,6 +49,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.security.SecureRandom;
 
 public final class EnderMailPlugin extends JavaPlugin implements Listener, CommandExecutor {
     private static final String GUI_TITLE = ChatColor.DARK_PURPLE + "EnderMail " + ChatColor.GRAY + "• Inbox";
@@ -63,6 +64,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     private final Map<UUID, String> selectedRecipients = new HashMap<>();
     private final Map<UUID, Integer> playerSelectPages = new HashMap<>();
     private final Map<UUID, Boolean> pendingMessageInput = new HashMap<>();
+    private final Map<UUID, String> pendingParcelPin = new HashMap<>();
+    private static final SecureRandom PIN_RANDOM = new SecureRandom();
     private final Map<UUID, String> composingRecipients = new HashMap<>();
     private final Map<UUID, String> composingMessages = new HashMap<>();
     private final Map<String, List<UUID>> parcelDisplays = new HashMap<>();
@@ -245,7 +248,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
         setBalance(sender.getUniqueId(), balance(sender.getUniqueId()) - postage);
         String id = UUID.randomUUID().toString();
+        String claimPin = generateClaimPin();
         String path = "parcels." + recipient.getUniqueId() + "." + id;
+        mailData.set(path + ".claim-pin", claimPin);
         mailData.set(path + ".sender", sender.getName());
         mailData.set(path + ".sender-uuid", sender.getUniqueId().toString());
         mailData.set(path + ".message", message);
@@ -260,6 +265,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
         sender.sendMessage(prefix() + ChatColor.GREEN + "Your parcel has been dispatched! " + ChatColor.GRAY
                 + "(Postage: " + money(postage) + " " + currency() + ")");
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            sender.sendMessage(prefix() + ChatColor.GOLD + "Parcel claim PIN: " + ChatColor.YELLOW + claimPin
+                    + ChatColor.GRAY + " (share this with the recipient)");
+        }
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "New parcel from " + sender.getName()
                 + ". A carrier is on its way.");
         recipient.playSound(recipient.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 1.4f);
@@ -379,9 +388,21 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     }
 
     private void collectParcel(Player player, String id) {
+        collectParcel(player, id, false);
+    }
+
+    private void collectParcel(Player player, String id, boolean pinVerified) {
         String base = "parcels." + player.getUniqueId() + "." + id;
         if (!mailData.contains(base)) {
             player.sendMessage(prefix() + ChatColor.RED + "This parcel does not belong to you.");
+            return;
+        }
+        String requiredPin = mailData.getString(base + ".claim-pin", "");
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)
+                && !requiredPin.isBlank() && !pinVerified) {
+            pendingParcelPin.put(player.getUniqueId(), id);
+            player.closeInventory();
+            player.sendMessage(prefix() + ChatColor.GOLD + "This parcel is PIN-protected. Enter its 6-digit PIN in chat, or type cancel.");
             return;
         }
         String from = mailData.getString(base + ".sender", "Unknown");
@@ -784,7 +805,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             return;
         }
         String id = UUID.randomUUID().toString();
+        String claimPin = generateClaimPin();
         String base = "parcels." + recipient.getUniqueId() + "." + id;
+        mailData.set(base + ".claim-pin", claimPin);
         mailData.set(base + ".sender", player.getName());
         mailData.set(base + ".sender-uuid", senderId.toString());
         mailData.set(base + ".message", message);
@@ -808,6 +831,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         player.closeInventory();
         saveData();
         player.sendMessage(prefix() + ChatColor.GREEN + "Parcel sent to " + recipient.getName() + ".");
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            player.sendMessage(prefix() + ChatColor.GOLD + "Parcel claim PIN: " + ChatColor.YELLOW + claimPin
+                    + ChatColor.GRAY + " (share this with the recipient)");
+        }
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "A parcel from " + player.getName() + " is on its way.");
         if (getConfig().getBoolean("mail.delivery-carrier-enabled", true)) sendCarrier(recipient, id);
         else spawnParcelDisplay(recipient, id);
@@ -921,20 +948,41 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     @EventHandler
     public void onParcelMessageChat(AsyncPlayerChatEvent event) {
         Player player = event.getPlayer();
-        if (!pendingMessageInput.containsKey(player.getUniqueId())) return;
+        UUID playerId = player.getUniqueId();
+        boolean waitingForPin = pendingParcelPin.containsKey(playerId);
+        boolean waitingForMessage = pendingMessageInput.containsKey(playerId);
+        if (!waitingForPin && !waitingForMessage) return;
         event.setCancelled(true);
-        String message = event.getMessage();
+        String message = event.getMessage().trim();
         Bukkit.getScheduler().runTask(this, () -> {
-            pendingMessageInput.remove(player.getUniqueId());
+            if (waitingForPin) {
+                String parcelId = pendingParcelPin.remove(playerId);
+                if (parcelId == null) return;
+                if (message.equalsIgnoreCase("cancel")) {
+                    player.sendMessage(prefix() + ChatColor.YELLOW + "Parcel verification cancelled.");
+                    return;
+                }
+                String pinPath = "parcels." + playerId + "." + parcelId + ".claim-pin";
+                String expectedPin = mailData.getString(pinPath, "");
+                if (!expectedPin.isBlank() && expectedPin.equals(message)) {
+                    player.sendMessage(prefix() + ChatColor.GREEN + "PIN verified. Parcel unlocked.");
+                    collectParcel(player, parcelId, true);
+                } else {
+                    pendingParcelPin.put(playerId, parcelId);
+                    player.sendMessage(prefix() + ChatColor.RED + "Incorrect PIN. Try again, or type cancel.");
+                }
+                return;
+            }
+            pendingMessageInput.remove(playerId);
             if (message.equalsIgnoreCase("cancel")) {
                 player.sendMessage(prefix() + ChatColor.YELLOW + "Message input cancelled.");
             } else if (message.length() > getConfig().getInt("mail.max-message-length", 180)) {
                 player.sendMessage(prefix() + ChatColor.RED + "Message too long. Maximum: " + getConfig().getInt("mail.max-message-length", 180));
             } else {
-                composingMessages.put(player.getUniqueId(), message);
+                composingMessages.put(playerId, message);
                 player.sendMessage(prefix() + ChatColor.GREEN + "Parcel message saved.");
             }
-            if (selectedRecipients.containsKey(player.getUniqueId())) openComposeInventory(player);
+            if (selectedRecipients.containsKey(playerId)) openComposeInventory(player);
             else openMainGui(player);
         });
     }
@@ -999,6 +1047,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         back.setItemMeta(backMeta);
         inv.setItem(22, back);
         player.openInventory(inv);
+    }
+
+    private String generateClaimPin() {
+        return String.format(java.util.Locale.ROOT, "%06d", PIN_RANDOM.nextInt(1_000_000));
     }
 
     private String trackingStatus(String status) {
