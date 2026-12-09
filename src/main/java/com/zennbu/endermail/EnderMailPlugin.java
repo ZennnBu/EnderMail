@@ -4,6 +4,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Color;
 import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.TileState;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
@@ -24,6 +27,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -50,6 +56,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     private YamlConfiguration balanceData;
     private NamespacedKey mailIdKey;
     private NamespacedKey parcelEntityKey;
+    private NamespacedKey mailboxOwnerKey;
+    private final Map<UUID, String> composingRecipients = new HashMap<>();
+    private final Map<UUID, String> composingMessages = new HashMap<>();
     private final Map<String, List<UUID>> parcelDisplays = new HashMap<>();
 
     @Override
@@ -61,6 +70,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         balanceData = YamlConfiguration.loadConfiguration(balanceFile);
         mailIdKey = new NamespacedKey(this, "mail_id");
         parcelEntityKey = new NamespacedKey(this, "parcel_display");
+        mailboxOwnerKey = new NamespacedKey(this, "mailbox_owner");
         Bukkit.getPluginManager().registerEvents(this, this);
         if (getCommand("em") != null) getCommand("em").setExecutor(this);
         getLogger().info("EnderMail enabled. Built-in wallet and parcel storage loaded.");
@@ -103,6 +113,12 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             case "send" -> sendParcel(player, args);
             case "pay" -> payPlayer(player, args);
             case "help" -> sendHelp(player);
+            case "compose" -> openComposeCommand(player, args);
+            case "sent" -> openSent(player);
+            case "block" -> toggleBlock(player, args, true);
+            case "unblock" -> toggleBlock(player, args, false);
+            case "report" -> reportPlayer(player, args);
+            case "mailbox" -> mailboxCommand(player, args);
             default -> sendHelp(player);
         }
         return true;
