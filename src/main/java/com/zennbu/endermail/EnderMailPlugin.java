@@ -236,6 +236,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set(path + ".sender", sender.getName());
         mailData.set(path + ".message", message);
         mailData.set(path + ".sent-at", System.currentTimeMillis());
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".recipient", recipient.getName());
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".message", message);
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".sent-at", System.currentTimeMillis());
         saveData();
 
         sender.sendMessage(prefix() + ChatColor.GREEN + "Your parcel has been dispatched! " + ChatColor.GRAY
@@ -363,8 +366,24 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         }
         String from = mailData.getString(base + ".sender", "Unknown");
         String message = mailData.getString(base + ".message", "");
+        List<?> storedItems = mailData.getList(base + ".items", List.of());
+        List<ItemStack> attachments = new ArrayList<>();
+        for (Object value : storedItems) if (value instanceof ItemStack stack && stack.getType() != Material.AIR) attachments.add(stack.clone());
+        Inventory capacity = Bukkit.createInventory(null, 36);
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack existing = player.getInventory().getItem(slot);
+            if (existing != null) capacity.setItem(slot, existing.clone());
+        }
+        for (ItemStack stack : attachments) {
+            if (!capacity.addItem(stack.clone()).isEmpty()) {
+                player.sendMessage(prefix() + ChatColor.RED + "Inventory full! Make space before collecting this parcel.");
+                return;
+            }
+        }
         player.closeInventory();
         player.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "Parcel from " + from + ": " + ChatColor.WHITE + message);
+        for (ItemStack stack : attachments) player.getInventory().addItem(stack.clone()).values()
+                .forEach(left -> player.getWorld().dropItemNaturally(player.getLocation(), left));
         player.playSound(player.getLocation(), Sound.ITEM_BUNDLE_DROP_CONTENTS, 0.8f, 1.1f);
         mailData.set(base, null);
         removeParcelDisplay(id);
