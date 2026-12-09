@@ -12,6 +12,7 @@ mail:
   unread-notifications: true
   delivery-carrier-enabled: true
   pin-protection-enabled: true
+  parcel-expiry-hours: 1
   delivery-carrier-speed: 1.15
   delivery-carrier-spawn-distance: 9.0
   delivery-carrier-arrival-distance: 2.8
