@@ -799,6 +799,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     @EventHandler
     public void onComposeClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
+        if (pendingMessageInput.containsKey(player.getUniqueId())) return;
         if (!composingRecipients.containsKey(player.getUniqueId())) return;
         composingRecipients.remove(player.getUniqueId());
         composingMessages.remove(player.getUniqueId());
