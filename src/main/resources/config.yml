@@ -10,6 +10,8 @@ mail:
   delivery-carrier-speed: 1.15
   delivery-carrier-spawn-distance: 9.0
   delivery-carrier-arrival-distance: 2.8
+  # Built-in hologram above each delivered parcel. Supports & color codes and %player_name%.
+  hologram-format: "&a&l&n%player_name%"
 messages:
   prefix: "&8[&5EnderMail&8] "
   no-money: "You don't have enough coins for postage."
