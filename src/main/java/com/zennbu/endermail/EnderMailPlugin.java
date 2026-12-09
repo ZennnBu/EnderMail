@@ -1147,15 +1147,12 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set(returnedBase + ".status", "delivered");
         mailData.set(returnedBase + ".return-parcel", true);
         mailData.set(returnedBase + ".items", mailData.getList(base + ".items", List.of()));
-        mailData.set(returnedBase + ".claim-pin", generateClaimPin());
         mailData.set(base, null);
         removeParcelDisplay(id);
         saveData();
         Player sender = Bukkit.getPlayer(senderId);
         if (sender != null) {
             sender.sendMessage(prefix() + ChatColor.YELLOW + "Your parcel was " + reason + " and returned to your inbox.");
-            sender.sendMessage(prefix() + ChatColor.GOLD + "Return parcel PIN: " + ChatColor.YELLOW
-                    + mailData.getString(returnedBase + ".claim-pin"));
             openInbox(sender);
         }
         if (recipient != null) recipient.sendMessage(prefix() + ChatColor.YELLOW
