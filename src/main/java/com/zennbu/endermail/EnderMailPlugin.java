@@ -1153,7 +1153,6 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         Player sender = Bukkit.getPlayer(senderId);
         if (sender != null) {
             sender.sendMessage(prefix() + ChatColor.YELLOW + "Your parcel was " + reason + " and returned to your inbox.");
-            openInbox(sender);
         }
         if (recipient != null) recipient.sendMessage(prefix() + ChatColor.YELLOW
                 + (reason.equals("expired") ? "Parcel expired and was returned to its sender."
