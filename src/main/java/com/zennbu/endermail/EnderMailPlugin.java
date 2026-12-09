@@ -584,6 +584,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set(base + ".message", message);
         mailData.set(base + ".sent-at", System.currentTimeMillis());
         mailData.set(base + ".items", attachments);
+        mailData.set("sent." + senderId + "." + id + ".recipient", recipient.getName());
+        mailData.set("sent." + senderId + "." + id + ".message", message);
+        mailData.set("sent." + senderId + "." + id + ".sent-at", System.currentTimeMillis());
         setBalance(senderId, balance(senderId) - postage);
         for (int slot = 0; slot < 45; slot++) player.getOpenInventory().getTopInventory().setItem(slot, null);
         composingRecipients.remove(senderId);
