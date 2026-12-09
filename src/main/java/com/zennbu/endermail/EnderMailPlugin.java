@@ -808,9 +808,37 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             }
             return;
         }
+        if (blockedTitle().equals(title)) {
+            event.setCancelled(true);
+            if (event.getRawSlot() < 0 || event.getRawSlot() >= 45) return;
+            ItemStack clicked = event.getCurrentItem();
+            if (clicked == null || !clicked.hasItemMeta()) return;
+            String id = clicked.getItemMeta().getPersistentDataContainer().get(selectRecipientKey, PersistentDataType.STRING);
+            if (id == null) return;
+            List<String> blocked = new ArrayList<>(mailData.getStringList("blocked." + player.getUniqueId()));
+            blocked.remove(id);
+            mailData.set("blocked." + player.getUniqueId(), blocked);
+            saveData();
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.5f);
+            player.sendMessage(prefix() + ChatColor.GREEN + "Player unblocked.");
+            openBlockList(player);
+            return;
+        }
         if (playerSelectTitle().equals(title)) {
             event.setCancelled(true);
-            if (event.getRawSlot() < 0 || event.getRawSlot() >= 54) return;
+            if (event.getRawSlot() == 48) {
+                playerSelectPages.put(player.getUniqueId(), Math.max(0, playerSelectPages.getOrDefault(player.getUniqueId(), 0) - 1));
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.0f);
+                openPlayerSelect(player);
+                return;
+            }
+            if (event.getRawSlot() == 50) {
+                playerSelectPages.put(player.getUniqueId(), playerSelectPages.getOrDefault(player.getUniqueId(), 0) + 1);
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.3f);
+                openPlayerSelect(player);
+                return;
+            }
+            if (event.getRawSlot() < 0 || event.getRawSlot() >= 45) return;
             ItemStack item = event.getCurrentItem();
             if (item == null || !item.hasItemMeta()) return;
             String targetId = item.getItemMeta().getPersistentDataContainer().get(selectRecipientKey, PersistentDataType.STRING);
@@ -826,6 +854,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
                 return;
             }
             selectedRecipients.put(player.getUniqueId(), targetId);
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.3f);
             player.sendMessage(prefix() + ChatColor.GREEN + "Selected " + target.getName() + ".");
             openMainGui(player);
         }
