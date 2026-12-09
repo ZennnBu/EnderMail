@@ -271,6 +271,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             sender.sendMessage(prefix() + ChatColor.GOLD + "Parcel claim PIN: " + ChatColor.YELLOW + claimPin
                     + ChatColor.GRAY + " (share this with the recipient)");
         }
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            recipient.sendMessage(prefix() + ChatColor.GOLD + "Your parcel PIN: " + ChatColor.YELLOW + claimPin
+                    + ChatColor.GRAY + " (same PIN as the sender)");
+        }
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "New parcel from " + sender.getName()
                 + ". A carrier is on its way.");
         recipient.playSound(recipient.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 1.4f);
@@ -327,7 +331,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             lore.add(ChatColor.DARK_GRAY + " ");
             lore.add(ChatColor.YELLOW + "Message preview:");
             lore.add(ChatColor.WHITE + (message.length() > 42 ? message.substring(0, 42) + "..." : message));
-            lore.add(ChatColor.GREEN + "Click to open and collect");
+            lore.add(ChatColor.GREEN + "Click to accept parcel and enter PIN");
             meta.setLore(lore);
             meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
             parcel.setItemMeta(meta);
@@ -838,6 +842,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
             player.sendMessage(prefix() + ChatColor.GOLD + "Parcel claim PIN: " + ChatColor.YELLOW + claimPin
                     + ChatColor.GRAY + " (share this with the recipient)");
+        }
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            recipient.sendMessage(prefix() + ChatColor.GOLD + "Your parcel PIN: " + ChatColor.YELLOW + claimPin
+                    + ChatColor.GRAY + " (same PIN as the sender)");
         }
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "A parcel from " + player.getName() + " is on its way.");
         if (getConfig().getBoolean("mail.delivery-carrier-enabled", true)) sendCarrier(recipient, id);
