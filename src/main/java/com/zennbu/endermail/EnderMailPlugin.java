@@ -649,6 +649,14 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         noteMeta.setLore(List.of(ChatColor.GRAY + "Sending to: " + target.getName()));
         note.setItemMeta(noteMeta);
         inv.setItem(45, note);
+        ItemStack messageButton = new ItemStack(Material.NAME_TAG);
+        ItemMeta messageMeta = messageButton.getItemMeta();
+        messageMeta.setDisplayName(ChatColor.YELLOW + "Set Custom Message");
+        String currentMessage = composingMessages.getOrDefault(player.getUniqueId(), "");
+        messageMeta.setLore(List.of(ChatColor.GRAY + (currentMessage.isBlank() ? "No message set" : currentMessage),
+                ChatColor.YELLOW + "Click, then type your message in chat"));
+        messageButton.setItemMeta(messageMeta);
+        inv.setItem(47, messageButton);
         player.openInventory(inv);
     }
 
@@ -755,10 +763,37 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (event.getRawSlot() == 49) {
             event.setCancelled(true);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.5f);
             finishCompose(player);
+        } else if (event.getRawSlot() == 47) {
+            event.setCancelled(true);
+            pendingMessageInput.put(player.getUniqueId(), true);
+            player.closeInventory();
+            player.sendMessage(prefix() + ChatColor.YELLOW + "Type your parcel message in chat. Type 'cancel' to cancel.");
         } else if (event.getRawSlot() >= 45 && event.getRawSlot() < 54) {
             event.setCancelled(true);
         }
+    }
+
+    @EventHandler
+    public void onParcelMessageChat(AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        if (!pendingMessageInput.containsKey(player.getUniqueId())) return;
+        event.setCancelled(true);
+        String message = event.getMessage();
+        Bukkit.getScheduler().runTask(this, () -> {
+            pendingMessageInput.remove(player.getUniqueId());
+            if (message.equalsIgnoreCase("cancel")) {
+                player.sendMessage(prefix() + ChatColor.YELLOW + "Message input cancelled.");
+            } else if (message.length() > getConfig().getInt("mail.max-message-length", 180)) {
+                player.sendMessage(prefix() + ChatColor.RED + "Message too long. Maximum: " + getConfig().getInt("mail.max-message-length", 180));
+            } else {
+                composingMessages.put(player.getUniqueId(), message);
+                player.sendMessage(prefix() + ChatColor.GREEN + "Parcel message saved.");
+            }
+            if (selectedRecipients.containsKey(player.getUniqueId())) openComposeInventory(player);
+            else openMainGui(player);
+        });
     }
 
     @EventHandler
