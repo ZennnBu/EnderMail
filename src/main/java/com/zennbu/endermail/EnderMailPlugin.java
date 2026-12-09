@@ -570,24 +570,90 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         player.openInventory(inv);
     }
 
+    private String blockedTitle() {
+        return ChatColor.DARK_PURPLE + "EnderMail • Block List";
+    }
+
     private void openPlayerSelect(Player player) {
+        int page = Math.max(0, playerSelectPages.getOrDefault(player.getUniqueId(), 0));
         Inventory inv = Bukkit.createInventory(null, 54, playerSelectTitle());
+        List<UUID> ordered = new ArrayList<>();
+        for (String id : mailData.getStringList("recent." + player.getUniqueId())) {
+            try {
+                UUID uuid = UUID.fromString(id);
+                if (!uuid.equals(player.getUniqueId()) && !ordered.contains(uuid)) ordered.add(uuid);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (!online.equals(player) && !ordered.contains(online.getUniqueId())) ordered.add(online.getUniqueId());
+        }
+        int pages = Math.max(1, (int) Math.ceil(ordered.size() / 45.0));
+        page = Math.min(page, pages - 1);
+        playerSelectPages.put(player.getUniqueId(), page);
+        int start = page * 45;
+        int end = Math.min(start + 45, ordered.size());
         int slot = 0;
-        for (Player target : Bukkit.getOnlinePlayers()) {
-            if (target.equals(player)) continue;
-            if (slot >= 45) break;
+        for (int i = start; i < end; i++) {
+            UUID uuid = ordered.get(i);
+            OfflinePlayer target = Bukkit.getOfflinePlayer(uuid);
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
-            ItemMeta meta = head.getItemMeta();
-            meta.setDisplayName(ChatColor.GREEN + target.getName());
-            meta.setLore(List.of(ChatColor.YELLOW + "Click to select this player"));
-            meta.getPersistentDataContainer().set(selectRecipientKey, PersistentDataType.STRING, target.getUniqueId().toString());
+            SkullMeta meta = (SkullMeta) head.getItemMeta();
+            if (target.getName() != null) meta.setOwningPlayer(target);
+            boolean online = target.isOnline();
+            meta.setDisplayName((online ? ChatColor.GREEN : ChatColor.GRAY) + (target.getName() == null ? "Unknown Player" : target.getName()));
+            meta.setLore(List.of(ChatColor.GRAY + (online ? "Online" : "Offline"),
+                    ChatColor.YELLOW + "Click to select this player"));
+            meta.getPersistentDataContainer().set(selectRecipientKey, PersistentDataType.STRING, uuid.toString());
             head.setItemMeta(meta);
             inv.setItem(slot++, head);
         }
-        if (slot == 0) {
+        if (ordered.isEmpty()) {
             ItemStack empty = new ItemStack(Material.BARRIER);
             ItemMeta meta = empty.getItemMeta();
-            meta.setDisplayName(ChatColor.RED + "No other players online");
+            meta.setDisplayName(ChatColor.RED + "No players found");
+            empty.setItemMeta(meta);
+            inv.setItem(22, empty);
+        }
+        ItemStack previous = new ItemStack(Material.ARROW);
+        ItemMeta prevMeta = previous.getItemMeta();
+        prevMeta.setDisplayName(ChatColor.YELLOW + "Previous Page");
+        previous.setItemMeta(prevMeta);
+        inv.setItem(48, previous);
+        ItemStack pageItem = new ItemStack(Material.PAPER);
+        ItemMeta pageMeta = pageItem.getItemMeta();
+        pageMeta.setDisplayName(ChatColor.GOLD + "Page " + (page + 1) + " / " + pages);
+        pageItem.setItemMeta(pageMeta);
+        inv.setItem(49, pageItem);
+        ItemStack next = new ItemStack(Material.ARROW);
+        ItemMeta nextMeta = next.getItemMeta();
+        nextMeta.setDisplayName(ChatColor.YELLOW + "Next Page");
+        next.setItemMeta(nextMeta);
+        inv.setItem(50, next);
+        player.openInventory(inv);
+    }
+
+    private void openBlockList(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, blockedTitle());
+        List<String> blocked = mailData.getStringList("blocked." + player.getUniqueId());
+        int slot = 0;
+        for (String id : blocked) {
+            if (slot >= 45) break;
+            try {
+                OfflinePlayer target = Bukkit.getOfflinePlayer(UUID.fromString(id));
+                ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+                SkullMeta meta = (SkullMeta) head.getItemMeta();
+                if (target.getName() != null) meta.setOwningPlayer(target);
+                meta.setDisplayName(ChatColor.RED + (target.getName() == null ? "Unknown Player" : target.getName()));
+                meta.setLore(List.of(ChatColor.YELLOW + "Click to unblock"));
+                meta.getPersistentDataContainer().set(selectRecipientKey, PersistentDataType.STRING, id);
+                head.setItemMeta(meta);
+                inv.setItem(slot++, head);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        if (slot == 0) {
+            ItemStack empty = new ItemStack(Material.LIME_DYE);
+            ItemMeta meta = empty.getItemMeta();
+            meta.setDisplayName(ChatColor.GREEN + "Your block list is empty");
             empty.setItemMeta(meta);
             inv.setItem(22, empty);
         }
