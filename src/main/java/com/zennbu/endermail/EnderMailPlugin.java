@@ -250,7 +250,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String id = UUID.randomUUID().toString();
         String claimPin = generateClaimPin();
         String path = "parcels." + recipient.getUniqueId() + "." + id;
-        mailData.set(path + ".claim-pin", claimPin);
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            mailData.set(path + ".claim-pin", claimPin);
+        }
         mailData.set(path + ".sender", sender.getName());
         mailData.set(path + ".sender-uuid", sender.getUniqueId().toString());
         mailData.set(path + ".message", message);
@@ -807,7 +809,9 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String id = UUID.randomUUID().toString();
         String claimPin = generateClaimPin();
         String base = "parcels." + recipient.getUniqueId() + "." + id;
-        mailData.set(base + ".claim-pin", claimPin);
+        if (getConfig().getBoolean("mail.pin-protection-enabled", true)) {
+            mailData.set(base + ".claim-pin", claimPin);
+        }
         mailData.set(base + ".sender", player.getName());
         mailData.set(base + ".sender-uuid", senderId.toString());
         mailData.set(base + ".message", message);
