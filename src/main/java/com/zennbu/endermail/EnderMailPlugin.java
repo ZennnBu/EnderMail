@@ -115,6 +115,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             case "help" -> sendHelp(player);
             case "compose" -> openComposeCommand(player, args);
             case "sent" -> openSent(player);
+            case "archive" -> openArchive(player);
+            case "unread" -> openUnread(player);
             case "block" -> toggleBlock(player, args, true);
             case "unblock" -> toggleBlock(player, args, false);
             case "report" -> reportPlayer(player, args);
@@ -385,6 +387,11 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         for (ItemStack stack : attachments) player.getInventory().addItem(stack.clone()).values()
                 .forEach(left -> player.getWorld().dropItemNaturally(player.getLocation(), left));
         player.playSound(player.getLocation(), Sound.ITEM_BUNDLE_DROP_CONTENTS, 0.8f, 1.1f);
+        ConfigurationSection claimed = mailData.getConfigurationSection(base);
+        if (getConfig().getBoolean("mail.archive-claimed-parcels", true) && claimed != null) {
+            for (String key : claimed.getKeys(false)) mailData.set("archive." + player.getUniqueId() + "." + id + "." + key, claimed.get(key));
+            mailData.set("archive." + player.getUniqueId() + "." + id + ".claimed-at", System.currentTimeMillis());
+        }
         mailData.set(base, null);
         removeParcelDisplay(id);
         saveData();
@@ -633,6 +640,45 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         player.openInventory(inv);
     }
 
+
+    private void openArchive(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, ChatColor.DARK_PURPLE + "EnderMail • Archive");
+        ConfigurationSection section = mailData.getConfigurationSection("archive." + player.getUniqueId());
+        int slot = 0;
+        if (section != null) for (String id : section.getKeys(false)) {
+            if (slot >= 45) break;
+            String base = "archive." + player.getUniqueId() + "." + id;
+            ItemStack icon = new ItemStack(Material.BARREL);
+            ItemMeta meta = icon.getItemMeta();
+            meta.setDisplayName(ChatColor.GRAY + "Claimed parcel");
+            meta.setLore(List.of(ChatColor.GRAY + "From: " + mailData.getString(base + ".sender", "Unknown"),
+                    ChatColor.DARK_GRAY + mailData.getString(base + ".message", "No message")));
+            icon.setItemMeta(meta);
+            inv.setItem(slot++, icon);
+        }
+        player.openInventory(inv);
+    }
+
+    private void openUnread(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, ChatColor.DARK_PURPLE + "EnderMail • Unread");
+        ConfigurationSection section = mailData.getConfigurationSection("parcels." + player.getUniqueId());
+        int slot = 0;
+        if (section != null) for (String id : section.getKeys(false)) {
+            if (slot >= 45) break;
+            String base = "parcels." + player.getUniqueId() + "." + id;
+            if (mailData.getBoolean(base + ".read", false)) continue;
+            ItemStack icon = new ItemStack(Material.BARREL);
+            ItemMeta meta = icon.getItemMeta();
+            meta.setDisplayName(ChatColor.GREEN + "NEW • Parcel");
+            meta.setLore(List.of(ChatColor.GRAY + "From: " + mailData.getString(base + ".sender", "Unknown"),
+                    ChatColor.YELLOW + "Open /em to collect"));
+            meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
+            icon.setItemMeta(meta);
+            inv.setItem(slot++, icon);
+        }
+        player.openInventory(inv);
+    }
+
     private void toggleBlock(Player player, String[] args, boolean block) {
         if (args.length != 2) {
             player.sendMessage(prefix() + ChatColor.RED + "Use: /em " + (block ? "block" : "unblock") + " <player>");
@@ -770,6 +816,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em pay <player> <amount> " + ChatColor.GRAY + "- Transfer coins");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em compose <player> [message] " + ChatColor.GRAY + "- Compose item parcel GUI");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em sent " + ChatColor.GRAY + "- View sent parcels");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em archive " + ChatColor.GRAY + "- View claimed parcel history");
+        player.sendMessage(ChatColor.LIGHT_PURPLE + "/em unread " + ChatColor.GRAY + "- View unread parcels");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em mailbox place " + ChatColor.GRAY + "- Place personal mailbox");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em block|unblock <player> " + ChatColor.GRAY + "- Block/unblock mail");
         player.sendMessage(ChatColor.LIGHT_PURPLE + "/em report <player> <reason> " + ChatColor.GRAY + "- Report abuse");
