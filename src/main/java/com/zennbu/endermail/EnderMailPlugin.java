@@ -708,6 +708,11 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData.set("sent." + senderId + "." + id + ".recipient", recipient.getName());
         mailData.set("sent." + senderId + "." + id + ".message", message);
         mailData.set("sent." + senderId + "." + id + ".sent-at", System.currentTimeMillis());
+        List<String> recentPlayers = new ArrayList<>(mailData.getStringList("recent." + senderId));
+        recentPlayers.remove(recipient.getUniqueId().toString());
+        recentPlayers.add(0, recipient.getUniqueId().toString());
+        if (recentPlayers.size() > 20) recentPlayers = new ArrayList<>(recentPlayers.subList(0, 20));
+        mailData.set("recent." + senderId, recentPlayers);
         setBalance(senderId, balance(senderId) - postage);
         for (int slot = 0; slot < 45; slot++) player.getOpenInventory().getTopInventory().setItem(slot, null);
         composingRecipients.remove(senderId);
@@ -726,10 +731,13 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String title = event.getView().getTitle();
         if (mainTitle().equals(title)) {
             event.setCancelled(true);
+            if (event.getRawSlot() >= 0 && event.getRawSlot() < 27) player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.65f, 1.25f);
             switch (event.getRawSlot()) {
                 case 11 -> openPlayerSelect(player);
                 case 13 -> openComposeInventory(player);
                 case 15 -> openSent(player);
+                case 17 -> openBlockList(player);
+                case 22 -> openArchive(player);
                 default -> { }
             }
             return;
