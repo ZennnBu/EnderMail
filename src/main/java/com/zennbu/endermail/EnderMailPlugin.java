@@ -247,11 +247,15 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String id = UUID.randomUUID().toString();
         String path = "parcels." + recipient.getUniqueId() + "." + id;
         mailData.set(path + ".sender", sender.getName());
+        mailData.set(path + ".sender-uuid", sender.getUniqueId().toString());
         mailData.set(path + ".message", message);
         mailData.set(path + ".sent-at", System.currentTimeMillis());
+        mailData.set(path + ".status", "preparing");
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".recipient", recipient.getName());
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".recipient-uuid", recipient.getUniqueId().toString());
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".message", message);
         mailData.set("sent." + sender.getUniqueId() + "." + id + ".sent-at", System.currentTimeMillis());
+        mailData.set("sent." + sender.getUniqueId() + "." + id + ".status", "preparing");
         saveData();
 
         sender.sendMessage(prefix() + ChatColor.GREEN + "Your parcel has been dispatched! " + ChatColor.GRAY
@@ -412,6 +416,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     }
 
     private void spawnParcelDisplay(Player recipient, String id) {
+        updateParcelStatus(recipient.getUniqueId(), id, "delivered");
         Location base = recipient.getLocation().getBlock().getLocation().add(1, 0, 1);
         Block ground = base.clone().subtract(0, 1, 0).getBlock();
         if (!ground.getType().isSolid()) {
@@ -466,6 +471,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     }
 
     private void sendCarrier(Player recipient, String parcelId) {
+        updateParcelStatus(recipient.getUniqueId(), parcelId, "in_transit");
         World world = recipient.getWorld();
         Location origin = recipient.getLocation().clone();
         double distance = getConfig().getDouble("mail.delivery-carrier-spawn-distance", 9.0);
@@ -493,8 +499,14 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             private int ticks = 0;
             @Override
             public void run() {
-                if (!carrier.isValid() || !recipient.isOnline() || !recipient.getWorld().equals(world) || ticks++ > 240) {
+                if (!carrier.isValid() || !recipient.isOnline() || !recipient.getWorld().equals(world)) {
                     carrier.remove();
+                    cancel();
+                    return;
+                }
+                if (ticks++ > 240) {
+                    carrier.remove();
+                    spawnParcelDisplay(recipient, parcelId);
                     cancel();
                     return;
                 }
@@ -773,12 +785,16 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         String id = UUID.randomUUID().toString();
         String base = "parcels." + recipient.getUniqueId() + "." + id;
         mailData.set(base + ".sender", player.getName());
+        mailData.set(base + ".sender-uuid", senderId.toString());
         mailData.set(base + ".message", message);
         mailData.set(base + ".sent-at", System.currentTimeMillis());
+        mailData.set(base + ".status", "preparing");
         mailData.set(base + ".items", attachments);
         mailData.set("sent." + senderId + "." + id + ".recipient", recipient.getName());
+        mailData.set("sent." + senderId + "." + id + ".recipient-uuid", recipient.getUniqueId().toString());
         mailData.set("sent." + senderId + "." + id + ".message", message);
         mailData.set("sent." + senderId + "." + id + ".sent-at", System.currentTimeMillis());
+        mailData.set("sent." + senderId + "." + id + ".status", "preparing");
         List<String> recentPlayers = new ArrayList<>(mailData.getStringList("recent." + senderId));
         recentPlayers.remove(recipient.getUniqueId().toString());
         recentPlayers.add(0, recipient.getUniqueId().toString());
@@ -811,6 +827,20 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
                 case 22 -> openArchive(player);
                 default -> { }
             }
+            return;
+        }
+        if ((ChatColor.DARK_PURPLE + "EnderMail • Sent").equals(title)) {
+            event.setCancelled(true);
+            if (event.getRawSlot() < 0 || event.getRawSlot() >= 45) return;
+            ItemStack clicked = event.getCurrentItem();
+            if (clicked == null || !clicked.hasItemMeta()) return;
+            String id = clicked.getItemMeta().getPersistentDataContainer().get(mailIdKey, PersistentDataType.STRING);
+            if (id != null) openTracking(player, id);
+            return;
+        }
+        if ((ChatColor.DARK_PURPLE + "EnderMail • Tracking").equals(title)) {
+            event.setCancelled(true);
+            if (event.getRawSlot() == 22) openSent(player);
             return;
         }
         if (blockedTitle().equals(title)) {
@@ -931,14 +961,60 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         int slot = 0;
         if (section != null) for (String id : section.getKeys(false)) {
             if (slot >= 45) break;
+            String base = "sent." + player.getUniqueId() + "." + id;
             ItemStack icon = new ItemStack(Material.PAPER);
             ItemMeta meta = icon.getItemMeta();
             meta.setDisplayName(ChatColor.LIGHT_PURPLE + "Sent parcel");
-            meta.setLore(List.of(ChatColor.GRAY + "To: " + mailData.getString("sent." + player.getUniqueId() + "." + id + ".recipient", "Unknown")));
+            meta.setLore(List.of(ChatColor.GRAY + "To: " + mailData.getString(base + ".recipient", "Unknown"),
+                    ChatColor.YELLOW + "Status: " + trackingStatus(mailData.getString(base + ".status", "preparing")),
+                    ChatColor.GREEN + "Click to view delivery tracking"));
+            meta.getPersistentDataContainer().set(mailIdKey, PersistentDataType.STRING, id);
             icon.setItemMeta(meta);
             inv.setItem(slot++, icon);
         }
         player.openInventory(inv);
+    }
+
+    private void openTracking(Player player, String id) {
+        String base = "sent." + player.getUniqueId() + "." + id;
+        if (!mailData.contains(base)) return;
+        String recipient = mailData.getString(base + ".recipient", "Unknown");
+        String message = mailData.getString(base + ".message", "");
+        String status = mailData.getString(base + ".status", "preparing");
+        Inventory inv = Bukkit.createInventory(null, 27, ChatColor.DARK_PURPLE + "EnderMail • Tracking");
+        Material iconType = status.equalsIgnoreCase("delivered") ? Material.LIME_DYE
+                : status.equalsIgnoreCase("in_transit") ? Material.ENDER_PEARL : Material.CLOCK;
+        ItemStack tracker = new ItemStack(iconType);
+        ItemMeta meta = tracker.getItemMeta();
+        meta.setDisplayName(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "Parcel Tracking");
+        meta.setLore(List.of(ChatColor.GRAY + "Recipient: " + ChatColor.WHITE + recipient,
+                ChatColor.GRAY + "Status: " + trackingStatus(status),
+                ChatColor.GRAY + "Message: " + (message.isBlank() ? "None" : message)));
+        tracker.setItemMeta(meta);
+        inv.setItem(13, tracker);
+        ItemStack back = new ItemStack(Material.ARROW);
+        ItemMeta backMeta = back.getItemMeta();
+        backMeta.setDisplayName(ChatColor.YELLOW + "Back to Sent");
+        back.setItemMeta(backMeta);
+        inv.setItem(22, back);
+        player.openInventory(inv);
+    }
+
+    private String trackingStatus(String status) {
+        return switch (status.toLowerCase()) {
+            case "in_transit" -> ChatColor.AQUA + "In Transit";
+            case "delivered" -> ChatColor.GREEN + "Delivered";
+            default -> ChatColor.YELLOW + "Preparing";
+        };
+    }
+
+    private void updateParcelStatus(UUID recipientId, String id, String status) {
+        String parcelBase = "parcels." + recipientId + "." + id;
+        if (!mailData.contains(parcelBase)) return;
+        mailData.set(parcelBase + ".status", status);
+        String senderId = mailData.getString(parcelBase + ".sender-uuid", "");
+        if (!senderId.isBlank()) mailData.set("sent." + senderId + "." + id + ".status", status);
+        saveData();
     }
 
 
