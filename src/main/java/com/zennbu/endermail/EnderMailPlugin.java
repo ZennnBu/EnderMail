@@ -657,6 +657,11 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             empty.setItemMeta(meta);
             inv.setItem(22, empty);
         }
+        ItemStack back = new ItemStack(Material.ARROW);
+        ItemMeta backMeta = back.getItemMeta();
+        backMeta.setDisplayName(ChatColor.YELLOW + "Back to EnderMail");
+        back.setItemMeta(backMeta);
+        inv.setItem(49, back);
         player.openInventory(inv);
     }
 
@@ -810,6 +815,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         }
         if (blockedTitle().equals(title)) {
             event.setCancelled(true);
+            if (event.getRawSlot() == 49) {
+                openMainGui(player);
+                return;
+            }
             if (event.getRawSlot() < 0 || event.getRawSlot() >= 45) return;
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || !clicked.hasItemMeta()) return;
