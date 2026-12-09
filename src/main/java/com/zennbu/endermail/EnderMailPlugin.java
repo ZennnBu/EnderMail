@@ -9,15 +9,21 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Enderman;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -31,7 +37,9 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class EnderMailPlugin extends JavaPlugin implements Listener, CommandExecutor {
@@ -41,6 +49,8 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
     private YamlConfiguration mailData;
     private YamlConfiguration balanceData;
     private NamespacedKey mailIdKey;
+    private NamespacedKey parcelEntityKey;
+    private final Map<String, List<UUID>> parcelDisplays = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -50,6 +60,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         mailData = YamlConfiguration.loadConfiguration(mailFile);
         balanceData = YamlConfiguration.loadConfiguration(balanceFile);
         mailIdKey = new NamespacedKey(this, "mail_id");
+        parcelEntityKey = new NamespacedKey(this, "parcel_display");
         Bukkit.getPluginManager().registerEvents(this, this);
         if (getCommand("mail") != null) getCommand("mail").setExecutor(this);
         getLogger().info("EnderMail enabled. Built-in wallet and parcel storage loaded.");
@@ -57,6 +68,15 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
 
     @Override
     public void onDisable() {
+        for (List<UUID> entities : parcelDisplays.values()) {
+            for (UUID entityId : entities) {
+                for (World world : Bukkit.getWorlds()) {
+                    org.bukkit.entity.Entity entity = world.getEntity(entityId);
+                    if (entity != null) entity.remove();
+                }
+            }
+        }
+        parcelDisplays.clear();
         saveData();
     }
 
@@ -121,9 +141,10 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         sender.sendMessage(prefix() + ChatColor.GREEN + "Your parcel has been dispatched! " + ChatColor.GRAY
                 + "(Postage: " + money(postage) + " " + currency() + ")");
         recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "New parcel from " + sender.getName()
-                + ". Open /mail to collect it.");
+                + ". A carrier is on its way.");
         recipient.playSound(recipient.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 1.4f);
-        if (getConfig().getBoolean("mail.delivery-carrier-enabled", true)) sendCarrier(recipient);
+        if (getConfig().getBoolean("mail.delivery-carrier-enabled", true)) sendCarrier(recipient, id);
+        else spawnParcelDisplay(recipient, id);
     }
 
     private void payPlayer(Player sender, String[] args) {
@@ -209,19 +230,103 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
         if (clicked == null || !clicked.hasItemMeta()) return;
         String id = clicked.getItemMeta().getPersistentDataContainer().get(mailIdKey, PersistentDataType.STRING);
         if (id == null) return;
+        collectParcel(player, id);
+    }
+
+    @EventHandler
+    public void onParcelInteract(PlayerInteractEntityEvent event) {
+        if (!(event.getRightClicked() instanceof Interaction interaction)) return;
+        String id = interaction.getPersistentDataContainer().get(parcelEntityKey, PersistentDataType.STRING);
+        if (id == null) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
         String base = "parcels." + player.getUniqueId() + "." + id;
-        if (!mailData.contains(base)) return;
+        if (!mailData.contains(base)) {
+            player.sendMessage(prefix() + ChatColor.RED + "This parcel does not belong to you.");
+            return;
+        }
+        collectParcel(player, id);
+    }
+
+    @EventHandler
+    public void protectParcelEntities(EntityDamageEvent event) {
+        if (event.getEntity().getPersistentDataContainer().has(parcelEntityKey, PersistentDataType.STRING)) {
+            event.setCancelled(true);
+        }
+    }
+
+    private void collectParcel(Player player, String id) {
+        String base = "parcels." + player.getUniqueId() + "." + id;
+        if (!mailData.contains(base)) {
+            player.sendMessage(prefix() + ChatColor.RED + "This parcel does not belong to you.");
+            return;
+        }
         String from = mailData.getString(base + ".sender", "Unknown");
         String message = mailData.getString(base + ".message", "");
         player.closeInventory();
         player.sendMessage(prefix() + ChatColor.LIGHT_PURPLE + "Parcel from " + from + ": " + ChatColor.WHITE + message);
         player.playSound(player.getLocation(), Sound.ITEM_BUNDLE_DROP_CONTENTS, 0.8f, 1.1f);
         mailData.set(base, null);
+        removeParcelDisplay(id);
         saveData();
         openInbox(player);
     }
 
-    private void sendCarrier(Player recipient) {
+    private void spawnParcelDisplay(Player recipient, String id) {
+        Location base = recipient.getLocation().getBlock().getLocation().add(1, 0, 1);
+        Block ground = base.clone().subtract(0, 1, 0).getBlock();
+        if (!ground.getType().isSolid()) {
+            base = recipient.getLocation().getBlock().getLocation();
+            ground = base.clone().subtract(0, 1, 0).getBlock();
+        }
+        if (!ground.getType().isSolid() || !base.getBlock().isPassable()) {
+            recipient.sendMessage(prefix() + ChatColor.YELLOW + "Your parcel is ready in /mail (no safe space for the display).");
+            return;
+        }
+
+        World world = recipient.getWorld();
+        BlockDisplay box = world.spawn(base, BlockDisplay.class, display -> {
+            display.setBlock(Bukkit.createBlockData(Material.BARREL));
+            display.setPersistent(false);
+        });
+        Interaction hitbox = world.spawn(base.clone().add(0.5, 0.35, 0.5), Interaction.class, interaction -> {
+            interaction.setInteractionWidth(1.0f);
+            interaction.setInteractionHeight(1.0f);
+            interaction.setResponsive(true);
+            interaction.setPersistent(false);
+            interaction.getPersistentDataContainer().set(parcelEntityKey, PersistentDataType.STRING, id);
+        });
+
+        String format = getConfig().getString("mail.hologram-format", "&a&l&n%player_name%");
+        String displayName = format.replace("%player_name%", recipient.getName());
+        ArmorStand hologram = world.spawn(base.clone().add(0.5, 1.65, 0.5), ArmorStand.class, stand -> {
+            stand.setInvisible(true);
+            stand.setMarker(true);
+            stand.setGravity(false);
+            stand.setInvulnerable(true);
+            stand.setCustomName(ChatColor.translateAlternateColorCodes('&', displayName));
+            stand.setCustomNameVisible(true);
+            stand.setPersistent(false);
+        });
+
+        parcelDisplays.put(id, List.of(box.getUniqueId(), hitbox.getUniqueId(), hologram.getUniqueId()));
+        recipient.sendMessage(prefix() + ChatColor.GREEN + "Your parcel has arrived! Right-click the parcel box to collect it.");
+        recipient.playSound(recipient.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.7f, 1.6f);
+        world.spawnParticle(Particle.PORTAL, base.clone().add(0.5, 0.8, 0.5), 20, 0.35, 0.5, 0.35, 0.05);
+    }
+
+    private void removeParcelDisplay(String id) {
+        List<UUID> entities = parcelDisplays.remove(id);
+        if (entities == null) return;
+        for (UUID entityId : entities) {
+            for (World world : Bukkit.getWorlds()) {
+                org.bukkit.entity.Entity entity = world.getEntity(entityId);
+                if (entity != null) entity.remove();
+            }
+        }
+    }
+
+    private void sendCarrier(Player recipient, String parcelId) {
         World world = recipient.getWorld();
         Location origin = recipient.getLocation().clone();
         double distance = getConfig().getDouble("mail.delivery-carrier-spawn-distance", 9.0);
@@ -235,7 +340,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
             mob.setCustomName(ChatColor.LIGHT_PURPLE + "EnderMail Carrier");
             mob.setCustomNameVisible(true);
             mob.setCanPickupItems(false);
-            mob.setPersistent(true);
+            mob.setPersistent(false);
             mob.setTarget(null);
             ItemStack cap = new ItemStack(Material.LEATHER_HELMET);
             LeatherArmorMeta capMeta = (LeatherArmorMeta) cap.getItemMeta();
@@ -259,9 +364,7 @@ public final class EnderMailPlugin extends JavaPlugin implements Listener, Comma
                     carrier.getPathfinder().stopPathfinding();
                     Location effect = recipient.getLocation().clone().add(0, 1, 0);
                     world.spawnParticle(Particle.PORTAL, effect, 24, 0.45, 0.7, 0.45, 0.08);
-                    recipient.playSound(recipient.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.7f, 1.6f);
-                    recipient.sendMessage(prefix() + ChatColor.LIGHT_PURPLE
-                            + getConfig().getString("messages.received", "Your parcel has arrived."));
+                    spawnParcelDisplay(recipient, parcelId);
                     carrier.remove();
                     cancel();
                     return;
