@@ -1,8 +1,6 @@
 name: EnderMail Build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +17,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
       - name: Build plugin
         run: gradle clean build
       - name: Upload plugin JAR
